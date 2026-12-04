@@ -155,7 +155,7 @@ export default {
     const g = ctx.group;
     // pared de fondo
     if (!ctx.isAR) {
-      g.add(P.mesh(new THREE.PlaneGeometry(4.4, 2.8), M.wall([4, 2]), { pos: [0.4, 1.4, -3.3], cast: false }));
+      g.add(P.mesh(new THREE.PlaneGeometry(4.4, 2.8), M.wall([2.3, 1.55]), { pos: [0.4, 1.4, -3.3], cast: false }));
       g.add(P.box(4.4, 0.12, 0.03, M.matte(0x5b6b7a), { pos: [0.4, 0.06, -3.285], r: 0 }));
     }
     const board = buildPanelBoard(); board.group.position.set(0.7, 1.45, -3.17); g.add(board.group);

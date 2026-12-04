@@ -38,3 +38,7 @@ node tools/shots.mjs   # capturas y recorrido automático de los 4 módulos (Pla
 ```
 
 `index.html` carga Three.js desde jsDelivr (versión fijada). Nada más sale a la red.
+
+## Créditos de texturas e iluminación
+
+Licencia CC0 (dominio público), de [Poly Haven](https://polyhaven.com): iluminación `empty_warehouse_01` (Sergej Majboroda); texturas `hangar_concrete_floor` (Dimitrios Savva), `concrete_block_wall_03` (Charlotte Baglioni) y `corrugated_iron_02` (Sergej Majboroda, Jenelle van Heerden). Los colores se pasaron a gris y se aclararon; al piso se le agregaron las juntas y la franja de pasillo.

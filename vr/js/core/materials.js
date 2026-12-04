@@ -4,6 +4,30 @@ import * as T from './textures.js';
 const cache = new Map();
 function memo(key, fn) { if (!cache.has(key)) cache.set(key, fn()); return cache.get(key); }
 
+// Texturas fotográficas (Poly Haven, CC0) en assets/tex: <nombre>_color / _normal / _rugosidad.
+const TEX = new URL('../../assets/tex/', import.meta.url).href;
+const loader = new THREE.TextureLoader();
+const photoBase = new Map();
+function photo(file, repeat, srgb) {
+  if (!photoBase.has(file)) {
+    const t = loader.load(TEX + file);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+    photoBase.set(file, t);
+  }
+  const t = photoBase.get(file).clone(); // comparte la imagen; solo cambia la repetición
+  t.repeat.set(repeat[0], repeat[1]);
+  return t;
+}
+function pbr(name, repeat, opts = {}) {
+  return memo(`pbr${name}${repeat}`, () => new THREE.MeshStandardMaterial({
+    map: photo(`${name}_color.jpg`, repeat, true),
+    normalMap: photo(`${name}_normal.jpg`, repeat, false),
+    roughnessMap: photo(`${name}_rugosidad.jpg`, repeat, false),
+    roughness: 1, metalness: 0, ...opts,
+  }));
+}
+
 /** Pintura industrial con barniz (metálica ligera). */
 export function paint(color, { roughness = 0.42, metalness = 0.15, clearcoat = 0.35 } = {}) {
   return memo(`paint${color}${roughness}${metalness}${clearcoat}`, () => new THREE.MeshPhysicalMaterial({
@@ -67,12 +91,19 @@ export function concreteFloor(repeat = [6, 6]) {
   return memo(`concrete${repeat}`, () => new THREE.MeshStandardMaterial({ map: T.concrete({ repeat }), roughness: 0.95, metalness: 0 }));
 }
 
+/** Piso de concreto con juntas y franja amarilla de pasillo. Cada repetición = losa de 2 m. */
 export function epoxyFloor(repeat = [12, 12]) {
-  return memo(`epoxy${repeat}`, () => new THREE.MeshStandardMaterial({ map: T.epoxyFloor({ repeat }), roughness: 0.35, metalness: 0.05 }));
+  return pbr('piso', repeat, { roughness: 0.9, normalScale: new THREE.Vector2(0.6, 0.6) });
 }
 
+/** Muro de block pintado. Cada repetición = 1.81 m. */
 export function wall(repeat = [8, 2]) {
-  return memo(`wall${repeat}`, () => new THREE.MeshStandardMaterial({ map: T.wallPanels({ repeat }), roughness: 0.9, metalness: 0 }));
+  return pbr('block', repeat);
+}
+
+/** Lámina corrugada galvanizada. Cada repetición = 2.7 m. */
+export function corrugated(repeat = [8, 2]) {
+  return pbr('lamina', repeat, { metalness: 0.6, roughness: 0.8 });
 }
 
 /** Material de rótulo (textura de etiqueta, sin repetir). */

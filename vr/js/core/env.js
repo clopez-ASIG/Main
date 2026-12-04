@@ -8,15 +8,15 @@ export function buildWarehouse() {
   const size = 26, h = 6;
   const floor = P.mesh(new THREE.PlaneGeometry(size, size), M.epoxyFloor([size / 2, size / 2]), { rot: [-Math.PI / 2, 0, 0], cast: false });
   g.add(floor);
-  const wallMat = M.wall([size / 3, h / 3]);
+  const wallMat = M.corrugated([size / 2.7, h / 2.7]);
   const walls = [
     [[0, h / 2, -size / 2], [0, 0, 0]], [[0, h / 2, size / 2], [0, Math.PI, 0]],
     [[-size / 2, h / 2, 0], [0, Math.PI / 2, 0]], [[size / 2, h / 2, 0], [0, -Math.PI / 2, 0]],
   ];
   for (const [pos, rot] of walls) g.add(P.mesh(new THREE.PlaneGeometry(size, h), wallMat, { pos, rot, cast: false }));
-  // franja gris baja en paredes
+  // muro bajo de block pintado (2.4 m) bajo la lámina
   for (const [pos, rot] of walls) {
-    const m = P.mesh(new THREE.PlaneGeometry(size, 1.1), M.matte(0x5b6b7a), { pos: [pos[0], 0.55, pos[2]], rot, cast: false });
+    const m = P.mesh(new THREE.PlaneGeometry(size, 2.4), M.wall([size / 1.81, 2.4 / 1.81]), { pos: [pos[0], 1.2, pos[2]], rot, cast: false });
     m.position.add(new THREE.Vector3(0, 0, 0)); m.translateZ(0.01); g.add(m);
   }
   // techo con vigas y lucernarios

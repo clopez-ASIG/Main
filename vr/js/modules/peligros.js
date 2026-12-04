@@ -35,8 +35,8 @@ export default {
     const g = ctx.group;
     // paredes en L
     if (!ctx.isAR) {
-      g.add(P.mesh(new THREE.PlaneGeometry(4.6, 2.8), M.wall([4, 2]), { pos: [0.6, 1.4, -3.5], cast: false }));
-      g.add(P.mesh(new THREE.PlaneGeometry(3.2, 2.8), M.wall([3, 2]), { pos: [2.9, 1.4, -1.9], rot: [0, -Math.PI / 2, 0], cast: false }));
+      g.add(P.mesh(new THREE.PlaneGeometry(4.6, 2.8), M.wall([2.3, 1.55]), { pos: [0.6, 1.4, -3.5], cast: false }));
+      g.add(P.mesh(new THREE.PlaneGeometry(3.2, 2.8), M.wall([1.77, 1.55]), { pos: [2.9, 1.4, -1.9], rot: [0, -Math.PI / 2, 0], cast: false }));
       g.add(P.box(4.6, 0.12, 0.03, M.matte(0x5b6b7a), { pos: [0.6, 0.06, -3.485], r: 0 }));
       g.add(P.box(0.03, 0.12, 3.2, M.matte(0x5b6b7a), { pos: [2.885, 0.06, -1.9], r: 0 }));
     }

@@ -162,7 +162,7 @@ function buildAnchors() {
   tag(pipe, 'Tubería de agua', null, 'Una tubería no es un anclaje: no se conoce su resistencia y puede romperse con la carga de una caída.');
   g.add(pipe);
   // pared de fondo ligera para dar contexto
-  const wall = P.mesh(new THREE.PlaneGeometry(4.2, 2.8), M.wall([4, 2]), { pos: [0.5, 1.4, -3.42], cast: false });
+  const wall = P.mesh(new THREE.PlaneGeometry(4.2, 2.8), M.wall([2.3, 1.55]), { pos: [0.5, 1.4, -3.42], cast: false });
   wall.name = 'pared'; g.add(wall);
   return { group: g, anchor, pipe };
 }

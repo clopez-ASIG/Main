@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { loadFonts } from './core/text.js';
 import { Interaction } from './core/interact.js';
 import { Runner } from './core/runner.js';
@@ -24,7 +25,7 @@ async function boot() {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.9;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.xr.enabled = true;
   renderer.xr.setReferenceSpaceType('local-floor');
@@ -37,6 +38,10 @@ async function boot() {
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
   scene.environmentIntensity = 0.55;
+  // Iluminación de bodega real (HDRI de Poly Haven, CC0). Mientras carga, queda el entorno genérico.
+  new RGBELoader().load(new URL('../assets/env/empty_warehouse_01.hdr', import.meta.url).href, (hdr) => {
+    scene.environment = pmrem.fromEquirectangular(hdr).texture; hdr.dispose();
+  });
 
   const lights = setupLights(scene);
   const warehouse = buildWarehouse(); scene.add(warehouse);
