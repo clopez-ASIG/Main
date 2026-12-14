@@ -214,6 +214,8 @@ th{color:var(--muted);font-weight:500}
       <div class="opt" id="condiciones"></div>
       <div class="chips" id="curves"><button class="on" data-v="1">Con curvas</button><button data-v="0">Recta</button></div>
       <p class="note">Rectas de 120 a 300 m y curvas de radio 180 a 450 m. En curva el auto se va hacia afuera si no bajás o no girás.</p>
+      <div class="chips" id="hills"><button class="on" data-v="1">Con lomas</button><button data-v="0">Plano</button></div>
+      <p class="note">Lomas y hondonadas de 220 a 420 m con pendiente de hasta 8 %. En subida el auto pierde velocidad y en bajada la gana; detrás de una cresta no se ve lo que viene.</p>
       <p class="note">Con lluvia aparecen charcos: al pasar por uno el timón deja de responder un instante y el freno pierde fuerza. De noche el alcance de las luces manda cuánto ves adelante.</p>
     </section>
 
@@ -525,7 +527,7 @@ Object.assign(sun.shadow.camera, {left:-48, right:48, top:60, bottom:-60, near:1
 const mat = (c, o) => new THREE.MeshLambertMaterial(Object.assign({color:c, side:THREE.DoubleSide, reflectivity:0}, o||{}));
 const box = (w,h,d,m) => new THREE.Mesh(new THREE.BoxGeometry(w,h,d), m);
 
-const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, WORLD_LEN+200), mat(0x4e6b3a)); ground.receiveShadow = true; ground.rotation.x = -Math.PI/2; ground.position.set(0,-0.02,-AHEAD/2+40); scene.add(ground);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, WORLD_LEN+200, 1, 124), mat(0x4e6b3a)); ground.receiveShadow = true; ground.rotation.x = -Math.PI/2; ground.position.set(0,-0.02,-AHEAD/2+40); scene.add(ground);
 const roadTex = (() => { const c=document.createElement('canvas'); c.width=256; c.height=256; const g=c.getContext('2d'); g.fillStyle='#3a3d42'; g.fillRect(0,0,256,256); g.fillStyle='#d8d4c8'; g.fillRect(2,0,4,256); g.fillRect(250,0,4,256); g.fillStyle='#e0b53a'; g.fillRect(126,0,4,120); const t=new THREE.CanvasTexture(c); t.wrapS=t.wrapT=THREE.RepeatWrapping; t.repeat.set(1,(WORLD_LEN+200)/20); return t; })();
 const roadTexRef = {t:roadTex};
 const road = new THREE.Mesh(new THREE.PlaneGeometry(ROAD_HALF*2, WORLD_LEN+200, 1, 124), new THREE.MeshLambertMaterial({map:roadTex, side:THREE.DoubleSide})); road.receiveShadow = true; road.rotation.x=-Math.PI/2; road.position.set(0,0,-AHEAD/2+40); scene.add(road);
@@ -587,7 +589,7 @@ function setBrake(m,on){ if (m.userData.tail){ m.userData.tail.emissive.setHex(o
 let player = carMesh('sedan', true, 0xd9c23a); scene.add(player);
 
 /* ---------- Car state, impairment, metrics ---------- */
-const car = { x:0, heading:0, speed:0, odo:0, offroad:false, hydro:0, atEdge:false };
+const car = { x:0, heading:0, speed:0, odo:0, offroad:false, hydro:0, atEdge:false, grade:0 };
 let camMode = 'detras', quality = 'alta';
 function setQuality(q){ quality = q; for (const b of $('quality').children) b.classList.toggle('on', b.dataset.q===q); renderer.shadowMap.enabled = q==='alta'; scene.traverse(o => { if (o.material) o.material.needsUpdate = true; }); if (ASSETS.ready){ scene.remove(player); player = carMesh('sedan', true, 0xd9c23a); scene.add(player); applyCondition(); } }
 function setCam(m){ camMode = m; for (const b of $('cammode').children) b.classList.toggle('on', b.dataset.cam===m); cam.fov = m==='dentro'?72:62; cam.updateProjectionMatrix(); }
@@ -624,7 +626,7 @@ const OBJ = {
   door(){ const m=box(1.1,0.9,0.08,mat(0x8899aa)); m.position.y=0.7; return {mesh:m, w:1.1, l:0.3, type:'door'}; },
   bus(){ let g = model('delivery', CAR_SCALE*1.25); if (g){ g.rotation.y=CAR_ROT; g.position.y=1.0*CAR_SCALE*1.25; const w=new THREE.Group(); w.add(g); return {mesh:w, w:2.4, l:6.8, type:'bus'}; } g=new THREE.Group(); const b=box(2.4,2.6,10,mat(0xe8c43a)); b.position.y=1.5; g.add(b); const s=box(2.5,0.6,9.5, mat(0x222222)); s.position.y=1.9; g.add(s); return {mesh:g, w:2.4, l:10, type:'bus'}; },
 };
-function spawn(kind, x, z, extra){ const o = OBJ[kind](extra && extra.color, extra && extra.kind); if (!o.flat) shadowed(o.mesh); o.x=x; o.z=z; o.vx=0; o.vz=0; o.speed=null; o.hit=false; Object.assign(o, extra||{}); o.mesh.position.set(x, o.mesh.position.y, z); scene.add(o.mesh); run.obstacles.push(o); return o; }
+function spawn(kind, x, z, extra){ const o = OBJ[kind](extra && extra.color, extra && extra.kind); if (!o.flat) shadowed(o.mesh); o.x=x; o.z=z; o.vx=0; o.vz=0; o.speed=null; o.hit=false; Object.assign(o, extra||{}); o.y0=o.mesh.position.y; o.rx0=o.mesh.rotation.x; o.mesh.position.set(x, o.y0 + lift(-z), z); scene.add(o.mesh); run.obstacles.push(o); return o; }
 function remove(o){ scene.remove(o.mesh); run.obstacles.splice(run.obstacles.indexOf(o),1); }
 /* ---------- Track: straights and curves keyed to the odometer. Physics stays in road coordinates; the drawn world is bent sideways by bend(d) for a point d metres ahead. ---------- */
 let curvesOn = true, slowOn = true;
@@ -633,10 +635,20 @@ for (const b of $('slowtraffic').children) b.addEventListener('click', () => { s
 const track = { segs:[], end:0 };
 function trackExtend(s){ while (track.end < s+1200){ const straight = track.segs.length%2===0; const len = track.segs.length===0? 180 : straight? rnd(120,300) : rnd(120,280); const k = straight? 0 : (Math.random()<0.5?-1:1)/rnd(180,450); track.segs.push({s0:track.end, s1:track.end+len, k}); track.end += len; if (track.segs.length>40) track.segs.splice(0,10); } }
 function curvAt(s){ if (!curvesOn) return 0; trackExtend(s); for (const g of track.segs){ if (s>=g.s0 && s<g.s1){ const e=Math.min(1,(s-g.s0)/40,(g.s1-s)/40); return g.k*e*e*(3-2*e); } } return 0; }
+/* Hills: rises and dips keyed to the odometer, independent of the curves. Each one is a cosine bump that starts and ends flat, so elevation never accumulates. The drawn world is lifted by lift(d) relative to the car, the same way bend(d) moves it sideways. */
+let hillsOn = true;
+for (const b of $('hills').children) b.addEventListener('click', () => { hillsOn = b.dataset.v==='1'; for (const x of $('hills').children) x.classList.toggle('on', x===b); });
+const hills = { segs:[], end:0 };
+function hillsExtend(s){ while (hills.end < s+1200){ const flat = hills.segs.length%2===0; const len = hills.segs.length===0? 220 : flat? rnd(80,260) : rnd(220,420); const a = flat? 0 : (Math.random()<0.65?1:-1)*rnd(0.55,1)*0.08*len/Math.PI; hills.segs.push({s0:hills.end, s1:hills.end+len, a}); hills.end += len; if (hills.segs.length>40) hills.segs.splice(0,10); } }
+function elevAt(s){ if (!hillsOn) return 0; hillsExtend(s); for (const g of hills.segs){ if (s>=g.s0 && s<g.s1) return g.a ? g.a*(1-Math.cos(2*Math.PI*(s-g.s0)/(g.s1-g.s0)))/2 : 0; } return 0; }
+function gradeAt(s){ if (!hillsOn) return 0; hillsExtend(s); for (const g of hills.segs){ if (s>=g.s0 && s<g.s1){ const L=g.s1-g.s0; return g.a ? g.a*Math.PI/L*Math.sin(2*Math.PI*(s-g.s0)/L) : 0; } } return 0; }
+const LIFT = { off:[] };
 const BEND = { d0:-120, step:5, n:0, off:[] };
-function updateBend(){ const n = Math.ceil((AHEAD+80-BEND.d0)/BEND.step); BEND.n=n; const i0 = Math.round(-BEND.d0/BEND.step); BEND.off[i0]=0; let th=0, off=0; for (let i=i0+1;i<n;i++){ th += curvAt(car.odo+(i-0.5)*BEND.step+BEND.d0)*BEND.step; off += Math.sin(th)*BEND.step; BEND.off[i]=off; } th=0; off=0; for (let i=i0-1;i>=0;i--){ th -= curvAt(car.odo+(i+0.5)*BEND.step+BEND.d0)*BEND.step; off -= Math.sin(th)*BEND.step; BEND.off[i]=off; } }
+function updateBend(){ const n = Math.ceil((AHEAD+80-BEND.d0)/BEND.step); BEND.n=n; const e0 = elevAt(car.odo); for (let i=0;i<n;i++) LIFT.off[i] = elevAt(car.odo+i*BEND.step+BEND.d0) - e0; car.grade = gradeAt(car.odo); const i0 = Math.round(-BEND.d0/BEND.step); BEND.off[i0]=0; let th=0, off=0; for (let i=i0+1;i<n;i++){ th += curvAt(car.odo+(i-0.5)*BEND.step+BEND.d0)*BEND.step; off += Math.sin(th)*BEND.step; BEND.off[i]=off; } th=0; off=0; for (let i=i0-1;i>=0;i--){ th -= curvAt(car.odo+(i+0.5)*BEND.step+BEND.d0)*BEND.step; off -= Math.sin(th)*BEND.step; BEND.off[i]=off; } }
 function bend(d){ if (!BEND.n) return 0; const f=(d-BEND.d0)/BEND.step, i=Math.floor(f); if (i<0) return BEND.off[0]; if (i>=BEND.n-1) return BEND.off[BEND.n-1]; const t=f-i; return BEND.off[i]*(1-t)+BEND.off[i+1]*t; }
-function bendRoad(){ for (const m of [road, shoulderL]){ const pos=m.geometry.attributes.position; if (!m.userData.bx){ m.userData.bx=new Float32Array(pos.count); for (let i=0;i<pos.count;i++) m.userData.bx[i]=pos.getX(i); } const bx=m.userData.bx; for (let i=0;i<pos.count;i++) pos.setX(i, bx[i] + bend(pos.getY(i) - m.position.z)); pos.needsUpdate=true; } }
+function lift(d){ if (!BEND.n) return 0; const f=(d-BEND.d0)/BEND.step, i=Math.floor(f); if (i<0) return LIFT.off[0]; if (i>=BEND.n-1) return LIFT.off[BEND.n-1]; const t=f-i; return LIFT.off[i]*(1-t)+LIFT.off[i+1]*t; }
+function liftSlope(d){ return (lift(d+2.5)-lift(d-2.5))/5; }
+function bendRoad(){ for (const m of [road, shoulderL, ground]){ const pos=m.geometry.attributes.position; for (let i=0;i<pos.count;i++) pos.setZ(i, lift(pos.getY(i) - m.position.z)); pos.needsUpdate=true; if (m===ground) continue; if (!m.userData.bx){ m.userData.bx=new Float32Array(pos.count); for (let i=0;i<pos.count;i++) m.userData.bx[i]=pos.getX(i); } const bx=m.userData.bx; for (let i=0;i<pos.count;i++) pos.setX(i, bx[i] + bend(pos.getY(i) - m.position.z)); pos.needsUpdate=true; } }
 const TCOL = [0xcc3333,0x3366cc,0x99aa99,0x663399,0xe8e2d0,0x222428];
 function tickOncoming(dt, a, b){ if (!slowOn) return; run.timers.onc -= dt; if (run.timers.onc>0) return; run.timers.onc = rnd(a,b); const o=spawn('traffic', LANES[ONC], -AHEAD+80, {color:TCOL[Math.floor(Math.random()*TCOL.length)]}); o.speed = -(P.speedTarget/KMH + rnd(-4,3)); o.oncoming=true; o.mesh.rotation.y = Math.PI; }
 function tickFast(dt, a, b){ if (!slowOn) return; run.timers.fast -= dt; if (run.timers.fast>0) return; run.timers.fast = rnd(a,b); if (run.obstacles.some(o=>o.fast || (o.oncoming && o.z>-320))) return; const o=spawn('traffic', LANES[ONC], 32, {color:TCOL[Math.floor(Math.random()*TCOL.length)]}); o.speed = Math.max(car.speed, 8) + 7; o.fast=true; }
@@ -766,7 +778,7 @@ function setLock(v){ locked=v; if (v) consoleEl.classList.add('hidden'); $('togg
 /* ---------- Run control ---------- */
 function startRun(){
   clearWorld(); M = metrics(); buffer=[]; run.active=true; run.t=0; run.cruise=null; run.events=[]; run.timers={}; run.frenado=null; run.lanePending=null;
-  run.sleep={next:rnd(6,14), until:0}; run.sms={next:rnd(6,12), open:null}; $('sms').classList.remove('on'); run.ending=null; run.endReason=null; run.limit=null; run.lastSign=null; run.nextSign=60; run.limitBeep=0; car.odo=0; track.segs=[]; track.end=0; run.timers.slow=18; run.timers.onc=5; run.timers.fast=14; run.lastLane=HOME; run.lastLook=-9; run.lcAt=-9; run.oncBeep=0; run.prevSteer=0; run.prevDS=0; run.brakeHold=0; run.brakeLogged=false; run.latCool=0; run.driftT=0; run.driftLogged=false; run.oncCool=0; run.hwLowT=0; run.hwCool=0; run.zone=null; run.pLookL=false; run.pLookR=false; $('debrief').hidden=true; sndInit(); setGoal('Velocidad','—','');
+  run.sleep={next:rnd(6,14), until:0}; run.sms={next:rnd(6,12), open:null}; $('sms').classList.remove('on'); run.ending=null; run.endReason=null; run.limit=null; run.lastSign=null; run.nextSign=60; run.limitBeep=0; car.odo=0; track.segs=[]; track.end=0; hills.segs=[]; hills.end=0; car.grade=0; run.timers.slow=18; run.timers.onc=5; run.timers.fast=14; run.lastLane=HOME; run.lastLook=-9; run.lcAt=-9; run.oncBeep=0; run.prevSteer=0; run.prevDS=0; run.brakeHold=0; run.brakeLogged=false; run.latCool=0; run.driftT=0; run.driftLogged=false; run.oncCool=0; run.hwLowT=0; run.hwCool=0; run.zone=null; run.pLookL=false; run.pLookR=false; $('debrief').hidden=true; sndInit(); setGoal('Velocidad','—','');
   car.x=LANES[HOME]; car.heading=0; car.speed=P.speedTarget/KMH*0.6; car.offroad=false; car.hydro=0; car.atEdge=false; car.crashT=0;
   $('start').style.display='none';
   EXER[ejercicio].start();
@@ -827,6 +839,7 @@ function step(dt){
   const vKmh = car.speed*KMH;
   let acc = throttle*4.2 - brake*8.5*brakeF - 0.25 - 0.00035*car.speed*car.speed;
   if (run.cruise!==null){ acc = clamp((run.cruise-car.speed)*1.2, -3, 3.2); if (brake>0.1 && ejercicio!=='frenado') run.cruise=null; }
+  if (run.cruise===null) acc -= 9.81*car.grade;
   if (car.offroad){ acc -= 1.8 + 0.1*car.speed; }
   car.speed = clamp(car.speed + acc*dt, 0, P.maxSpeed/KMH);
   const angle = steer*0.3/(1+car.speed/12)*grip;
@@ -854,13 +867,13 @@ function step(dt){
 
   /* World scroll */
   roadTexRef.t.offset.y -= d/20; if (ASSETS.t.asphalt_n) ASSETS.t.asphalt_n.offset.y -= d/10;
-  for (const s of scenery){ s.position.z += d; if (s.position.z>40) s.position.z -= WORLD_LEN; if (s.userData.bx===undefined) s.userData.bx=s.position.x; s.position.x = s.userData.bx + bend(-s.position.z); }
+  for (const s of scenery){ s.position.z += d; if (s.position.z>40) s.position.z -= WORLD_LEN; if (s.userData.bx===undefined) s.userData.bx=s.position.x; s.position.x = s.userData.bx + bend(-s.position.z); if (s.userData.by===undefined) s.userData.by=s.position.y; s.position.y = s.userData.by + lift(-s.position.z); }
   if (rain && Math.random() < dt*0.35){ spawn('puddle', LANES[Math.random()<0.6?HOME:ONC]+rnd(-0.6,0.6), -AHEAD+80); }
   for (const o of [...run.obstacles]){
     const rel = o.speed!==null ? (car.speed - o.speed) : car.speed;
     o.z += rel*dt + o.vz*dt; o.x += o.vx*dt;
     if (o.timer!==undefined){ o.timer-=dt; if (o.timer<=0){ remove(o); continue; } }
-    o.mesh.position.x=o.x + bend(-o.z); o.mesh.position.z=o.z;
+    o.mesh.position.x=o.x + bend(-o.z); o.mesh.position.z=o.z; o.mesh.position.y=o.y0 + lift(-o.z); o.mesh.rotation.x=o.rx0 + Math.atan(liftSlope(-o.z));
     if (o.z>30 || (o.fast && o.z<-160) || Math.abs(o.x)>ROAD_HALF+SHOULDER+6 && o.vx!==0){ remove(o); continue; }
     /* collision with player box (x ±0.9, z ±2.1) */
     const hitX = Math.abs(o.x-car.x) < (o.w/2+0.9), hitZ = Math.abs(o.z) < (o.l/2+2.1);
@@ -870,7 +883,7 @@ function step(dt){
       if (o.type==='puddle'){ if (car.hydro<=0 && car.speed>12){ car.hydro=0.9; msg('Hidroplaneo', true, 1.2);} continue; }
       if (o.hit) continue; o.hit=true;
       if (o.type==='pothole'){ M.potholes++; if (o.home && !o.done){ o.done=true; M.potSeen++; } logEv('Cayó en un bache a '+Math.round(car.speed*KMH)+' km/h','mid'); shake=0.5; car.speed*=0.9; car.heading += (Math.random()<0.5?-1:1)*0.05; sndBump(); continue; }
-      if (o.type==='cone'){ M.cones++; shake=0.2; car.speed*=0.9; sndBump(); o.mesh.rotation.z=1.2; o.mesh.position.y=0.3; o.vx = Math.sign(o.x-car.x||1)*4; continue; }
+      if (o.type==='cone'){ M.cones++; shake=0.2; car.speed*=0.9; sndBump(); o.mesh.rotation.z=1.2; o.y0=0.3; o.vx = Math.sign(o.x-car.x||1)*4; continue; }
       if (o.type==='ball'){ o.vx = 3; continue; }
       o.impactSpeed = car.speed; M.crashes++; shake=0.8; const vImp = (car.speed + (o.oncoming? -o.speed : 0))*KMH; car.speed = 0; car.crashT = 1.0; sndCrash(vImp);
       msg(o.oncoming ? 'Choque de frente' : {animal:'Atropellaste un animal', child:'Atropellaste a una persona', traffic:'Choque con otro auto', wall:'Choque contra el muro', door:'Chocaste la puerta', parked:'Chocaste el auto estacionado', bus:'Chocaste el camión'}[o.type]||'Choque', true, 3);
@@ -906,21 +919,21 @@ function step(dt){
 function resize(){ const w=$('view').clientWidth, h=$('view').clientHeight; if (glCanvas.width!==w||glCanvas.height!==h){ renderer.setSize(w,h,false); fxCanvas.width=w; fxCanvas.height=h; cam.aspect=w/h; cam.updateProjectionMatrix(); } return [w,h]; }
 function render(){
   const [w,h] = resize();
-  player.position.set(car.x, 0, 0); player.rotation.y = -car.heading; sky.position.copy(cam.position);
+  player.position.set(car.x, 0, 0); player.rotation.y = -car.heading; const pg = car.grade; player.rotation.x = Math.atan(pg); sky.position.copy(cam.position);
   sun.position.set(car.x-35, 70, 45); sun.target.position.set(car.x, 0, -15);
   const sx = shake>0 ? (Math.random()-0.5)*shake : 0, sy = shake>0 ? (Math.random()-0.5)*shake*0.5 : 0; shake = Math.max(0, shake-0.02);
   const inside = camMode==='dentro';
-  if (inside && player.userData.eye){ const e = player.userData.eye; cam.position.set(car.x + e.x + sx*0.5, e.y + sy*0.5, e.z); cam.lookAt(car.x + e.x + car.heading*10 + bend(40)*0.4, e.y-0.3, -40); if (player.userData.wheel && player.userData.wheelAxis){ const w=player.userData.wheel; w.quaternion.setFromAxisAngle(player.userData.wheelAxis, -input.steer*Math.PI*1.1).multiply(player.userData.wheelQ0); } }
-  else if (inside){ cam.position.set(car.x-0.38 + sx*0.5, 1.22 + sy*0.5, -0.1); cam.lookAt(car.x-0.38 + car.heading*10 + bend(40)*0.4, 1.0, -40); player.visible=false; }
-  else { cam.position.set(car.x*0.85 + sx, 3.3 + sy, 8.8); cam.lookAt(car.x + car.heading*6 + bend(30)*0.35, 0.6, -22); }
+  if (inside && player.userData.eye){ const e = player.userData.eye; cam.position.set(car.x + e.x + sx*0.5, e.y - e.z*pg + sy*0.5, e.z + e.y*pg); cam.lookAt(car.x + e.x + car.heading*10 + bend(40)*0.4, e.y-0.3 + pg*40, -40); if (player.userData.wheel && player.userData.wheelAxis){ const w=player.userData.wheel; w.quaternion.setFromAxisAngle(player.userData.wheelAxis, -input.steer*Math.PI*1.1).multiply(player.userData.wheelQ0); } }
+  else if (inside){ cam.position.set(car.x-0.38 + sx*0.5, 1.22 + sy*0.5, -0.1); cam.lookAt(car.x-0.38 + car.heading*10 + bend(40)*0.4, 1.0 + pg*40, -40); player.visible=false; }
+  else { cam.position.set(car.x*0.85 + sx, 3.3 + lift(-8.8) + sy, 8.8); cam.lookAt(car.x + car.heading*6 + bend(30)*0.35, 0.6 + lift(22), -22); }
   renderer.setScissorTest(false); renderer.setViewport(0,0,w,h); renderer.render(scene, cam); player.visible=true;
   /* Rear mirror: narrow FOV, flipped like a real mirror, so cars right beside you fall in the blind spot. */
   const mw=Math.round(w*0.28), mh=Math.round(mw/2.6), mx=Math.round((w-mw)/2), my=h-mh-Math.round(h*0.085);
-  mirrorCam.position.set(car.x, 1.35, -0.3); mirrorCam.lookAt(car.x, 1.0, 60); mirrorCam.aspect=mw/mh; mirrorCam.updateProjectionMatrix(); mirrorCam.projectionMatrix.elements[0]*=-1; mirrorCam.projectionMatrixInverse.copy(mirrorCam.projectionMatrix).invert();
+  mirrorCam.position.set(car.x, 1.35, -0.3); mirrorCam.lookAt(car.x, 1.0 - pg*60, 60); mirrorCam.aspect=mw/mh; mirrorCam.updateProjectionMatrix(); mirrorCam.projectionMatrix.elements[0]*=-1; mirrorCam.projectionMatrixInverse.copy(mirrorCam.projectionMatrix).invert();
   player.visible=false; renderer.setScissorTest(true); renderer.setScissor(mx,my,mw,mh); renderer.setViewport(mx,my,mw,mh); renderer.render(scene, mirrorCam);
   /* Shoulder look */
   if (input.lookL||input.lookR){ const side = input.lookL?-1:1; const sw=Math.round(w*0.42), sh=Math.round(sw/1.5); const sxp = side<0? Math.round(w*0.02) : w-sw-Math.round(w*0.02); const syp=Math.round(h*0.3);
-    sideCam.position.set(car.x+side*0.5, 1.3, -0.5); sideCam.lookAt(car.x+side*30, 1.0, 14); sideCam.aspect=sw/sh; sideCam.updateProjectionMatrix();
+    sideCam.position.set(car.x+side*0.5, 1.3, -0.5); sideCam.lookAt(car.x+side*30, 1.0 - pg*14, 14); sideCam.aspect=sw/sh; sideCam.updateProjectionMatrix();
     renderer.setScissor(sxp,syp,sw,sh); renderer.setViewport(sxp,syp,sw,sh); renderer.render(scene, sideCam); run.lastLook=run.t; }
   renderer.setScissorTest(false); player.visible=true;
   /* 2D overlay: double vision + rain + mirror frame + side frame */
