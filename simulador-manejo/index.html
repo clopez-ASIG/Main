@@ -355,7 +355,10 @@ addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
 let kbSteer = 0;
 let calib = null;
 try { calib = JSON.parse(localStorage.getItem('cd.calib')||'null'); } catch(e){ calib = null; }
-let gpIndex = null, prevButtons = [];
+let gpIndex = null, prevButtons = [], prevLook = {L:false, R:false};
+/* A look control is a button index, a D-pad direction {hat:axis, v:value} (many wheels report the D-pad as one axis), or null (keyboard only). */
+function ctl(gp, c){ if (c===null || c===undefined) return false; if (typeof c==='number') return !!(gp.buttons[c] && (gp.buttons[c].pressed || gp.buttons[c].value > 0.5)); if (c.hat!==undefined && gp.axes[c.hat]!==undefined) return Math.abs(gp.axes[c.hat] - c.v) < 0.12; return false; }
+function ctlName(c){ return c===null || c===undefined ? 'teclado' : typeof c==='number' ? 'botón '+c : 'cruceta (eje '+c.hat+')'; }
 addEventListener('gamepadconnected', e => { gpIndex = e.gamepad.index; $('gp-pill').textContent = 'Timón: '+e.gamepad.id.slice(0,40); $('gp-pill').classList.add('ok'); });
 addEventListener('gamepaddisconnected', () => { gpIndex = null; $('gp-pill').textContent = 'Sin timón detectado'; $('gp-pill').classList.remove('ok'); });
 function getGP(){ const gps = navigator.getGamepads ? navigator.getGamepads() : []; if (gpIndex!==null && gps[gpIndex]) return gps[gpIndex]; for (const g of gps) if (g){ gpIndex=g.index; $('gp-pill').textContent='Timón: '+g.id.slice(0,40); $('gp-pill').classList.add('ok'); return g; } return null; }
@@ -364,14 +367,16 @@ function readInput(dt){
   const gp = getGP();
   let used = false;
   if (gp){
-    const btn = i => !!(gp.buttons[i] && gp.buttons[i].pressed);
+    const btn = i => !!(gp.buttons[i] && (gp.buttons[i].pressed || gp.buttons[i].value > 0.5));
     const was = i => !!prevButtons[i];
     if (calib && calib.steer){
       input.steer = clamp(gp.axes[calib.steer.axis] * calib.steer.sign, -1, 1);
       input.throttle = pedal(gp, calib.thr); input.brake = pedal(gp, calib.brk);
-      input.lookL = btn(calib.lookL); input.lookR = btn(calib.lookR);
-      if (btn(calib.lookL) && !was(calib.lookL)) input.aPress = true;
-      if (btn(calib.lookR) && !was(calib.lookR)) input.bPress = true;
+      const L = ctl(gp, calib.lookL), R = ctl(gp, calib.lookR);
+      input.lookL = L; input.lookR = R;
+      if (L && !prevLook.L) input.aPress = true;
+      if (R && !prevLook.R) input.bPress = true;
+      prevLook = {L, R};
       used = true;
     } else {
       /* Default guess: axis 0 wheel, axis 1 combined pedals (push = negative). */
@@ -384,9 +389,9 @@ function readInput(dt){
         used = true;
       }
     }
-    prevButtons = gp.buttons.map(b=>b.pressed);
+    prevButtons = gp.buttons.map(b=>b.pressed || b.value > 0.5);
   }
-  if (used){ input.source = 'timón'; return; }
+  if (used){ input.source = 'timón'; input.lookL = input.lookL || !!keys['q']; input.lookR = input.lookR || !!keys['e']; return; }
   input.source = 'teclado';
   const left = keys['arrowleft']||keys['a'], right = keys['arrowright']||keys['d'];
   const target = left? -1 : right? 1 : 0;
@@ -403,8 +408,8 @@ const CSTEPS = [
   {k:'steer', kind:'axis', t:'Girá el volante todo a la IZQUIERDA y soltalo'},
   {k:'thr',   kind:'axis', t:'Pisá el ACELERADOR a fondo y soltalo'},
   {k:'brk',   kind:'axis', t:'Pisá el FRENO a fondo y soltalo'},
-  {k:'lookL', kind:'btn',  t:'Presioná el botón para MIRAR A LA IZQUIERDA (también responde Sí)'},
-  {k:'lookR', kind:'btn',  t:'Presioná el botón para MIRAR A LA DERECHA (también responde No)'},
+  {k:'lookL', kind:'btn',  t:'Presioná el botón o la cruceta para MIRAR A LA IZQUIERDA (también responde Sí). Si no tenés, apretá Q y se usa el teclado.'},
+  {k:'lookR', kind:'btn',  t:'Presioná el botón o la cruceta para MIRAR A LA DERECHA (también responde No). Si no tenés, apretá E y se usa el teclado.'},
 ];
 let cal = null;
 $('btn-calib').addEventListener('click', () => { const gp=getGP(); if(!gp){ $('calib-step').textContent='No hay timón. Conectalo y movelo.'; return; } cal = {i:0, base:[...gp.axes], extreme:null, axis:null, out:{}, since:0}; $('calib-step').textContent = CSTEPS[0].t; });
@@ -412,7 +417,8 @@ $('btn-calib-reset').addEventListener('click', () => { calib=null; try{localStor
 function stepCalib(now){
   const gp = getGP(); if (!gp || !cal) return;
   const s = CSTEPS[cal.i];
-  $('calib-live').textContent = 'ejes: '+gp.axes.map(a=>a.toFixed(2)).join(' ')+'\nbotones: '+gp.buttons.map((b,i)=>b.pressed?i:'').filter(x=>x!=='').join(' ');
+  const pads = (navigator.getGamepads ? [...navigator.getGamepads()] : []).filter(Boolean);
+  $('calib-live').textContent = 'ejes: '+gp.axes.map(a=>a.toFixed(2)).join(' ')+'\nbotones: '+gp.buttons.map((b,i)=>(b.pressed||b.value>0.5)?i:'').filter(x=>x!=='').join(' ')+' ('+gp.buttons.length+' en total'+(pads.length>1?', '+pads.length+' mandos conectados':'')+')';
   if (s.kind==='axis'){
     if (cal.axis===null){
       let best=-1, bd=0; gp.axes.forEach((a,i)=>{ const d=Math.abs(a-cal.base[i]); if (d>bd){bd=d;best=i;} });
@@ -427,9 +433,18 @@ function stepCalib(now){
       }
     }
   } else {
-    const i = gp.buttons.findIndex((b,i)=>b.pressed && !prevButtons[i]);
-    if (i>=0 && !cal.wait){ cal.out[s.k]=i; cal.wait=true; }
-    if (cal.wait && !gp.buttons.some(b=>b.pressed)) { cal.wait=false; nextCalib(gp); }
+    const down = b => b.pressed || b.value > 0.5;
+    const usedAxes = [cal.out.steer, cal.out.thr, cal.out.brk].filter(Boolean).map(c=>c.axis);
+    const hat = gp.axes.findIndex((a,k)=> !usedAxes.includes(k) && Math.abs(a - cal.base[k]) > 0.2);
+    const skip = keys[s.k==='lookL' ? 'q' : 'e'];
+    if (!cal.wait){
+      const i = gp.buttons.findIndex(down);
+      if (i>=0){ cal.out[s.k]=i; cal.wait=true; }
+      else if (hat>=0){ cal.out[s.k]={hat, v:gp.axes[hat]}; cal.wait=true; }
+      else if (skip){ cal.out[s.k]=null; cal.wait=true; }
+    }
+    const idle = !gp.buttons.some(down) && gp.axes.every((a,k)=> usedAxes.includes(k) || Math.abs(a - cal.base[k]) < 0.1) && !keys.q && !keys.e;
+    if (cal.wait && idle) { cal.wait=false; nextCalib(gp); }
   }
 }
 function nextCalib(gp){
@@ -440,7 +455,7 @@ function nextCalib(gp){
 function renderCalib(){
   const s = $('calib-summary');
   if (!calib){ s.innerHTML=''; return; }
-  s.innerHTML = '<span>Volante</span><b>eje '+calib.steer.axis+'</b><span>Acelerador</span><b>eje '+calib.thr.axis+'</b><span>Freno</span><b>eje '+calib.brk.axis+'</b><span>Mirar izq / Sí</span><b>botón '+calib.lookL+'</b><span>Mirar der / No</span><b>botón '+calib.lookR+'</b>';
+  s.innerHTML = '<span>Volante</span><b>eje '+calib.steer.axis+'</b><span>Acelerador</span><b>eje '+calib.thr.axis+'</b><span>Freno</span><b>eje '+calib.brk.axis+'</b><span>Mirar izq / Sí</span><b>'+ctlName(calib.lookL)+'</b><span>Mirar der / No</span><b>'+ctlName(calib.lookR)+'</b>';
   $('calib-step').textContent = 'Calibrado';
 }
 renderCalib();
