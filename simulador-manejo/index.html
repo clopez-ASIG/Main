@@ -245,6 +245,12 @@ th{color:var(--muted);font-weight:500}
         <div class="rowbtns"><button class="btn" id="btn-calib">Calibrar timón</button><button class="btn sec" id="btn-calib-reset">Borrar</button></div>
       </div>
       <div class="kv" id="calib-summary"></div>
+      <h3>Respuesta del timón</h3>
+      <div class="chips" id="resp"></div>
+      <p class="note" id="resp-note"></p>
+      <h3>Giro físico del timón</h3>
+      <div class="chips" id="giro"></div>
+      <p class="note">Elegí los mismos grados que tiene configurados el timón en el programa de Logitech (G HUB o Profiler). Si no coinciden, el auto gira de más o de menos. Se puede cambiar en pleno recorrido.</p>
       <p class="note">Teclado siempre disponible: flechas o WASD para manejar, Q y E para mirar por encima del hombro, 1 y 2 para responder mensajes.</p>
     </section>
 
@@ -296,6 +302,35 @@ const COND = {
   lluvianoche: {n:'Lluvia de noche', d:'Lo peor de las dos.'},
 };
 let ejercicio = 'libre', condicion = 'dia';
+
+/* Steering response for the USB wheel. The keyboard always uses the assisted model. */
+const RESP = {
+  asistida: {n:'Asistida', d:'La de antes: poco giro a alta velocidad y el auto se endereza solo. Fácil, pero se siente blanda.', ratio:0, slow:12, align:1.4},
+  media:    {n:'Media', d:'Relación de dirección como la de un pickup (16:1). Menos giro a alta velocidad y el auto se endereza un poco solo.', ratio:16, slow:45, align:0.6},
+  realista: {n:'Realista', d:'Relación de un sedán (14:1), sin ayudas: lo que girás es lo que gira el auto, y para enderezar hay que devolver el timón.', ratio:14, slow:0, align:0},
+};
+const GIROS = [200, 270, 540, 900];
+let resp = 'media', giro = 900;
+try { const r = JSON.parse(localStorage.getItem('cd.resp')||'null'); if (r){ if (RESP[r.resp]) resp=r.resp; if (GIROS.includes(r.giro)) giro=r.giro; } } catch(e){}
+const wheelProfile = () => input.source==='timón' ? RESP[resp] : RESP.asistida;
+/* Front wheel angle (rad) from the normalized steer and speed (m/s). */
+function steerAngle(s, v){
+  const R = wheelProfile();
+  if (!R.ratio) return s*0.3/(1+v/R.slow);
+  const deg = Math.min(s*(giro/2)/R.ratio, 35) ;
+  return Math.max(deg, -35)*Math.PI/180 / (R.slow ? 1+v/R.slow : 1);
+}
+/* How far the drawn wheel turns for a full input: the real wheel when there is one. */
+const wheelVisRad = () => input.source==='timón' ? giro/2*Math.PI/180 : Math.PI*1.1;
+function buildResp(){
+  const save = () => { try{ localStorage.setItem('cd.resp', JSON.stringify({resp, giro})); }catch(e){} };
+  const re=$('resp'); re.innerHTML='';
+  for (const k in RESP){ const b=document.createElement('button'); b.textContent=RESP[k].n; b.classList.toggle('on', k===resp); b.addEventListener('click', ()=>{ resp=k; save(); buildResp(); }); re.append(b); }
+  $('resp-note').textContent = RESP[resp].d;
+  const ge=$('giro'); ge.innerHTML='';
+  for (const g of GIROS){ const b=document.createElement('button'); b.textContent=g+'°'; b.classList.toggle('on', g===giro); b.addEventListener('click', ()=>{ giro=g; save(); buildResp(); }); ge.append(b); }
+}
+buildResp();
 
 /* ---------- Console UI ---------- */
 function buildOpts(container, dict, name, cur, onchange){
@@ -888,9 +923,9 @@ function step(dt){
   if (run.cruise===null) acc -= 9.81*car.grade;
   if (car.offroad){ acc -= 1.8 + 0.1*car.speed; }
   car.speed = clamp(car.speed + acc*dt, 0, P.maxSpeed/KMH);
-  const angle = steer*0.3/(1+car.speed/12)*grip;
+  const angle = steerAngle(steer, car.speed)*grip;
   const yaw = Math.max(car.speed, Math.min(car.speed*6, 2.5))*Math.tan(angle)/2.7;
-  car.heading += yaw*dt; car.heading -= car.heading*1.4*dt; car.heading -= car.speed*curvAt(car.odo)*dt; car.heading = clamp(car.heading,-0.6,0.6);
+  car.heading += yaw*dt; car.heading -= car.heading*wheelProfile().align*dt; car.heading -= car.speed*curvAt(car.odo)*dt; car.heading = clamp(car.heading,-0.6,0.6);
   car.x += car.speed*Math.sin(car.heading)*dt;
   const edge = ROAD_HALF+SHOULDER+1.5; if (Math.abs(car.x)>edge){ const sg = Math.sign(car.x); if (!car.atEdge){ car.speed*=0.7; shake=0.3; car.atEdge=true; } car.x = sg*edge; car.heading = -sg*Math.max(Math.abs(car.heading)*0.3, 0.12); } else if (Math.abs(car.x) < ROAD_HALF) car.atEdge=false;
   const wasOff = car.offroad; car.offroad = Math.abs(car.x) > ROAD_HALF+0.5;
@@ -969,7 +1004,7 @@ function render(){
   sun.position.set(car.x-35, 70, 45); sun.target.position.set(car.x, 0, -15);
   const sx = shake>0 ? (Math.random()-0.5)*shake : 0, sy = shake>0 ? (Math.random()-0.5)*shake*0.5 : 0; shake = Math.max(0, shake-0.02);
   const inside = camMode==='dentro';
-  if (inside && player.userData.eye){ const e = player.userData.eye; cam.position.set(car.x + e.x + sx*0.5, e.y - e.z*pg + sy*0.5, e.z + e.y*pg); cam.lookAt(car.x + e.x + car.heading*10 + bend(40)*0.4, e.y-0.3 + pg*40, -40); if (player.userData.wheel && player.userData.wheelAxis){ const w=player.userData.wheel; w.quaternion.setFromAxisAngle(player.userData.wheelAxis, -input.steer*Math.PI*1.1).multiply(player.userData.wheelQ0); } }
+  if (inside && player.userData.eye){ const e = player.userData.eye; cam.position.set(car.x + e.x + sx*0.5, e.y - e.z*pg + sy*0.5, e.z + e.y*pg); cam.lookAt(car.x + e.x + car.heading*10 + bend(40)*0.4, e.y-0.3 + pg*40, -40); if (player.userData.wheel && player.userData.wheelAxis){ const w=player.userData.wheel; w.quaternion.setFromAxisAngle(player.userData.wheelAxis, -input.steer*wheelVisRad()).multiply(player.userData.wheelQ0); } }
   else if (inside){ cam.position.set(car.x-0.38 + sx*0.5, 1.22 + sy*0.5, -0.1); cam.lookAt(car.x-0.38 + car.heading*10 + bend(40)*0.4, 1.0 + pg*40, -40); player.visible=false; }
   else { cam.position.set(car.x*0.85 + sx, 3.3 + lift(-8.8) + sy, 8.8); cam.lookAt(car.x + car.heading*6 + bend(30)*0.35, 0.6 + lift(22), -22); }
   renderer.setScissorTest(false); renderer.setViewport(0,0,w,h); renderer.render(scene, cam); player.visible=true;
@@ -1015,7 +1050,7 @@ function drawCockpit(w,h){
   fx.beginPath(); fx.moveTo(0,0); fx.lineTo(w*0.07,0); fx.lineTo(0,h*0.55); fx.closePath(); fx.fill();
   fx.beginPath(); fx.moveTo(w,0); fx.lineTo(w*0.93,0); fx.lineTo(w,h*0.55); fx.closePath(); fx.fill();
   const cx=w*0.40, cy=h*1.04, r=Math.min(w,h)*0.20;
-  fx.translate(cx,cy); fx.rotate(input.steer*Math.PI*1.1);
+  fx.translate(cx,cy); fx.rotate(input.steer*wheelVisRad());
   fx.lineWidth=r*0.16; fx.strokeStyle='#17181a'; fx.beginPath(); fx.arc(0,0,r,0,Math.PI*2); fx.stroke();
   fx.lineWidth=r*0.10; fx.strokeStyle='#3a3c40'; fx.beginPath(); fx.arc(0,0,r,0,Math.PI*2); fx.stroke();
   fx.lineWidth=r*0.11; fx.strokeStyle='#2a2c30'; fx.beginPath(); for (const a of [Math.PI, Math.PI*0.08, -Math.PI*0.08+Math.PI*2]){ fx.moveTo(0,0); fx.lineTo(Math.cos(a)*r,Math.sin(a)*r); } fx.moveTo(0,0); fx.lineTo(0,r); fx.stroke();
@@ -1034,7 +1069,7 @@ function summarize(){
     headway: M.headway.n? M.headway.sum/M.headway.n : null, headwayMin: M.headway.n? M.headway.min : null,
     log:M.log, speedMax:M.speedMax, speedStd: M.speed.n? Math.sqrt(Math.max(0, M.speedSq/M.speed.n - Math.pow(M.speed.sum/M.speed.n,2))) : 0, harsh:M.harsh, lat:M.lat, drift:M.drift, hwLow:M.hwLow, looks:M.looks, potSeen:M.potSeen, potAvoid:M.potAvoid, oncClose:M.oncClose, zones:M.zones.map(z=>({limit:z.limit,t:z.t,tOver:z.tOver,max:z.max})), sleeps:M.sleeps, wheelT:M.wheelT, steerRev:M.steerRev,
     sms: M.sms, brakes: M.brakes, lanechg: M.lanechg, hazards: M.hazards.filter(h=>h.fired).map(h=>({kind:h.kind, v0:Math.round(h.v0*KMH), v1:Math.round(h.vEvent*KMH), braked:h.braked})),
-    params: {delay:P.delay, drift:P.drift, gain:P.gain, blur:P.blur, dbl:P.dbl, tunnel:P.tunnel, sleep:P.sleep, sms:P.sms} };
+    params: {resp: input.source==='timón' ? resp+' '+giro+'°' : 'teclado', delay:P.delay, drift:P.drift, gain:P.gain, blur:P.blur, dbl:P.dbl, tunnel:P.tunnel, sleep:P.sleep, sms:P.sms} };
 }
 const HZ = {ball:'Pelota y niño', door:'Puerta abierta', bus:'Peatón tras el camión'};
 /* Traffic-light debrief: one row per criterion the exercise produced, worst row decides the verdict. */
