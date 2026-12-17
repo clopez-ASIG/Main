@@ -87,7 +87,9 @@ td i.dot{display:inline-block;width:10px;height:10px;border-radius:50%;vertical-
 .log span:first-child{font-family:var(--display);color:var(--muted);font-variant-numeric:tabular-nums}
 #debrief h3{margin:14px 0 6px;font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em;font-weight:600}
 details summary{cursor:pointer;color:var(--accent);font-size:13px;margin:10px 0 6px}
-.ded{font-size:12px;color:var(--muted);display:grid;gap:2px}
+.inf{border-top:1px solid var(--line);margin-top:10px;padding-top:2px}
+.inf .ref{font-size:12px;color:var(--muted);margin:6px 0 0;line-height:1.35}
+.inf table{margin-top:8px}
 .score{font-family:var(--display);font-size:30px;font-weight:700;margin-left:auto;text-align:right;line-height:1}
 .score small{display:block;font-size:11px;color:var(--muted);font-weight:400;letter-spacing:.06em}
 #start .logo{display:block;height:56px;margin:0 auto 14px}
@@ -267,7 +269,7 @@ th{color:var(--muted);font-weight:500}
     <section class="tab" id="tab-res">
       <div id="res-current"><p class="note">Todavía no hay un recorrido terminado.</p></div>
       <h3>Historial</h3>
-      <div class="scroll"><table id="res-hist"><thead><tr><th></th><th>Pts</th><th>Estado</th><th>Ejercicio</th><th>Carril</th><th>Reacción</th><th>Choques</th><th>Salidas</th></tr></thead><tbody></tbody></table></div>
+      <div class="scroll"><table id="res-hist"><thead><tr><th>Estado</th><th>Ejercicio</th><th>Vel</th><th>Seguimiento</th><th>Reacción</th><th>Choques</th><th>Salidas</th></tr></thead><tbody></tbody></table></div>
       <div class="rowbtns"><button class="btn sec" id="btn-copy">Copiar historial</button><button class="btn sec" id="btn-clear">Borrar historial</button></div>
     </section>
   </aside>
@@ -685,20 +687,20 @@ let camMode = 'detras', quality = 'alta';
 function setQuality(q){ quality = q; for (const b of $('quality').children) b.classList.toggle('on', b.dataset.q===q); renderer.shadowMap.enabled = q==='alta'; scene.traverse(o => { if (o.material) o.material.needsUpdate = true; }); if (ASSETS.ready){ scene.remove(player); player = carMesh('sedan', true, 0xd9c23a); scene.add(player); applyCondition(); } }
 function setCam(m){ camMode = m; for (const b of $('cammode').children) b.classList.toggle('on', b.dataset.cam===m); cam.fov = m==='dentro'?72:62; cam.updateProjectionMatrix(); }
 const run = { active:false, t:0, cruise:null, lead:null, obstacles:[], events:[], timers:{}, lastLane:1, lastLook:-9, sleep:{next:0,until:0}, sms:{next:0, open:null}, frenado:null, lanePending:null };
-const metrics = () => ({ log:[], speedMax:0, speedSq:0, harsh:0, lat:{max:0,hi:0,risky:0,ep:0}, drift:{ep:0,max:0,centeredT:0,onT:0}, hwLow:0, looks:0, potSeen:0, potAvoid:0, potEvOut:0, oncClose:0, zones:[], sleeps:0, wheelT:0, steerRev:0, limit:{t:0,tot:0,over:0,n:0}, lane:{sum:0,n:0}, offT:0, speed:{sum:0,n:0}, crashes:0, cones:0, potholes:0, off:0, rts:[], headway:{sum:0,n:0,min:Infinity}, sms:{n:0, answered:0, rt:[], dev:{sum:0,n:0}}, brakes:[], lanechg:{ok:0, blind:0, nolook:0, onc:0}, invadeT:0, hazards:[] });
+const metrics = () => ({ log:[], speedMax:0, speedSq:0, harsh:0, lat:{max:0,hi:0,risky:0,ep:0}, drift:{ep:0,max:0,centeredT:0,onT:0}, hwLow:0, looks:0, potSeen:0, potAvoid:0, potEvOut:0, potSlow:0, hwT:0, hwUnder:0, oncClose:0, zones:[], sleeps:0, wheelT:0, steerRev:0, limit:{t:0,tot:0,over:0,n:0}, lane:{sum:0,n:0}, offT:0, speed:{sum:0,n:0}, crashes:0, cones:0, potholes:0, off:0, rts:[], headway:{sum:0,n:0,min:Infinity}, sms:{n:0, answered:0, rt:[], dev:{sum:0,n:0}}, brakes:[], lanechg:{ok:0, blind:0, nolook:0, onc:0}, invadeT:0, hazards:[] });
 let M = metrics();
 let buffer = [], driftPhase = 0, shake = 0, msgTimer = 0;
 const msgEl = $('msg');
 function logEv(text, level){ if (!run.active) return; const l=M.log[M.log.length-1]; if (l && l.text===text && run.t-l.t<4) return; M.log.push({t:run.t, text, level:level||''}); }
-function trackHw(hw){ const dt=run.dt||0; if (hw<2) M.hwLow+=dt; if (hw<1.5){ run.hwLowT+=dt; if (run.hwLowT>1 && run.t>run.hwCool){ run.hwCool=run.t+8; logEv('Distancia de seguimiento peligrosa: '+hw.toFixed(1)+' s','bad'); } } else run.hwLowT=0; }
+function trackHw(hw){ const dt=run.dt||0; if (hw<2) M.hwLow+=dt; M.hwT+=dt; if (hw<run.hwTarget) M.hwUnder+=dt; if (hw<1.5){ run.hwLowT+=dt; if (run.hwLowT>1 && run.t>run.hwCool){ run.hwCool=run.t+8; logEv('Distancia de seguimiento peligrosa: '+hw.toFixed(1)+' s','bad'); } } else run.hwLowT=0; }
 function closeZone(){ const z=run.zone; if (z && z.t>1){ const pct=100*z.tOver/z.t; logEv('Zona de '+z.limit+': máximo '+Math.round(z.max)+' km/h, '+Math.round(pct)+' % del tiempo por encima', pct>15?'bad':pct>5?'mid':'ok'); } run.zone=null; }
 function spawnPothole(spread){ const home=Math.random()<0.75; const o=spawn('pothole', LANES[home?HOME:ONC]+rnd(-spread,spread), -AHEAD+80); o.home=home; return o; }
 function msg(t, alert, dur){ const good = alert==='ok'; if (alert && !good) sndBeep(); logEv(t, good?'ok':alert?'bad':''); msgEl.textContent=t; msgEl.classList.add('on'); msgEl.classList.toggle('alert', !!alert && !good); msgEl.classList.toggle('ok', good); msgTimer = dur||3; }
-function startReaction(label){ run.events.push({label, t0:run.t, s0:input.steer, done:false}); }
+function startReaction(label){ run.events.push({label, t0:run.t, s0:input.steer, v0:car.speed, done:false}); }
 function tickReactions(){
   for (const e of run.events){ if (e.done) continue;
-    if (input.brake>0.25 || Math.abs(input.steer-e.s0)>0.2){ e.done=true; const rt=run.t-e.t0; M.rts.push({label:e.label, rt}); logEv('Reaccionó a '+e.label.toLowerCase()+' en '+Math.round(rt*1000)+' ms', rt<0.8?'ok':rt<1.3?'mid':'bad'); }
-    else if (run.t-e.t0>3){ e.done=true; M.rts.push({label:e.label, rt:null}); logEv('No reaccionó a '+e.label.toLowerCase(),'bad'); }
+    if (input.brake>0.25 || Math.abs(input.steer-e.s0)>0.2){ e.done=true; const rt=run.t-e.t0; M.rts.push({label:e.label, rt, v:e.v0}); logEv('Reaccionó a '+e.label.toLowerCase()+' en '+Math.round(rt*1000)+' ms', rt<0.8?'ok':rt<1.3?'mid':'bad'); }
+    else if (run.t-e.t0>3){ e.done=true; M.rts.push({label:e.label, rt:null, v:e.v0}); logEv('No reaccionó a '+e.label.toLowerCase(),'bad'); }
   }
 }
 
@@ -869,7 +871,7 @@ function setLock(v){ locked=v; if (v) consoleEl.classList.add('hidden'); $('togg
 /* ---------- Run control ---------- */
 function startRun(){
   clearWorld(); M = metrics(); buffer=[]; run.active=true; run.t=0; run.cruise=null; run.events=[]; run.timers={}; run.frenado=null; run.lanePending=null;
-  run.sleep={next:rnd(6,14), until:0}; run.sms={next:rnd(6,12), open:null}; $('sms').classList.remove('on'); run.ending=null; run.endReason=null; run.limit=null; run.lastSign=null; run.nextSign=60; run.limitBeep=0; car.odo=0; track.segs=[]; track.end=0; hills.segs=[]; hills.end=0; car.grade=0; run.timers.slow=18; run.timers.onc=5; run.timers.fast=14; run.lastLane=HOME; run.lastLook=-9; run.lcAt=-9; run.oncBeep=0; run.prevSteer=0; run.prevDS=0; run.brakeHold=0; run.brakeLogged=false; run.latCool=0; run.driftT=0; run.driftLogged=false; run.oncCool=0; run.evadeUntil=-9; run.excEvade=false; run.wasOut=false; run.offCounted=false; run.hwLowT=0; run.hwCool=0; run.zone=null; run.pLookL=false; run.pLookR=false; $('debrief').hidden=true; sndInit(); setGoal('Velocidad','—','');
+  run.sleep={next:rnd(6,14), until:0}; run.sms={next:rnd(6,12), open:null}; $('sms').classList.remove('on'); run.ending=null; run.endReason=null; run.limit=null; run.lastSign=null; run.nextSign=60; run.limitBeep=0; car.odo=0; track.segs=[]; track.end=0; hills.segs=[]; hills.end=0; car.grade=0; run.timers.slow=18; run.timers.onc=5; run.timers.fast=14; run.lastLane=HOME; run.lastLook=-9; run.lcAt=-9; run.oncBeep=0; run.prevSteer=0; run.prevDS=0; run.brakeHold=0; run.brakeLogged=false; run.latCool=0; run.driftT=0; run.driftLogged=false; run.oncCool=0; run.evadeUntil=-9; run.hwWhy=[condicion.includes('lluvia')&&'lluvia', condicion.includes('noche')&&'noche', P.sleep>0&&'cansancio'].filter(Boolean); run.hwTarget=3+run.hwWhy.length; run.excEvade=false; run.wasOut=false; run.offCounted=false; run.hwLowT=0; run.hwCool=0; run.zone=null; run.pLookL=false; run.pLookR=false; $('debrief').hidden=true; sndInit(); setGoal('Velocidad','—','');
   car.x=LANES[HOME]; car.heading=0; car.speed=P.speedTarget/KMH*0.6; car.offroad=false; car.hydro=0; car.atEdge=false; car.crashT=0;
   $('start').style.display='none';
   EXER[ejercicio].start();
@@ -877,7 +879,7 @@ function startRun(){
 }
 function endRun(reason){
   if (!run.active) return; run.active=false; run.endReason = reason||'Tiempo cumplido'; run.cruise=null; $('sms').classList.remove('on'); $('blackout').style.opacity=0;
-  closeZone(); const r = summarize(); r.sem = verdict(semaforo(r))[1]; r.score = score(r).total; showResults(r); saveHistory(r); showDebrief(r);
+  closeZone(); const r = summarize(); showResults(r); saveHistory(r); showDebrief(r);
   for (const b of document.querySelectorAll('.tabs button')) b.classList.toggle('on', b.dataset.tab==='res');
   for (const t of document.querySelectorAll('.tab')) t.classList.toggle('on', t.id==='tab-res');
   if (!locked && innerWidth>=700) consoleEl.classList.remove('hidden');
@@ -980,6 +982,7 @@ function step(dt){
     if (hitX && hitZ && !o.noHit){
       if (o.type==='puddle'){ if (car.hydro<=0 && car.speed>12){ car.hydro=0.9; msg('Hidroplaneo', true, 1.2);} continue; }
       if (o.hit) continue; o.hit=true;
+      if (o.type==='pothole' && car.speed*KMH<=25){ M.potSlow++; if (o.home && !o.done){ o.done=true; M.potSeen++; } logEv('Pasó un bache despacio, a '+Math.round(car.speed*KMH)+' km/h','ok'); shake=0.2; sndBump(); continue; }
       if (o.type==='pothole'){ M.potholes++; if (o.home && !o.done){ o.done=true; M.potSeen++; } logEv('Cayó en un bache a '+Math.round(car.speed*KMH)+' km/h','mid'); shake=0.5; car.speed*=0.9; car.heading += (Math.random()<0.5?-1:1)*0.05; sndBump(); continue; }
       if (o.type==='cone'){ M.cones++; shake=0.2; car.speed*=0.9; sndBump(); o.mesh.rotation.z=1.2; o.y0=0.3; o.vx = Math.sign(o.x-car.x||1)*4; continue; }
       if (o.type==='ball'){ o.vx = 3; continue; }
@@ -1084,99 +1087,76 @@ function summarize(){
     lane: M.lane.n? M.lane.sum/M.lane.n : 0, offT:M.offT, off:M.off, invadeT:M.invadeT, crashes:M.crashes, cones:M.cones, potholes:M.potholes,
     rt: rts.length? rts.reduce((a,b)=>a+b,0)/rts.length : null, rtMiss: M.rts.length-rts.length, rtN:M.rts.length,
     headway: M.headway.n? M.headway.sum/M.headway.n : null, headwayMin: M.headway.n? M.headway.min : null,
-    log:M.log, speedMax:M.speedMax, speedStd: M.speed.n? Math.sqrt(Math.max(0, M.speedSq/M.speed.n - Math.pow(M.speed.sum/M.speed.n,2))) : 0, harsh:M.harsh, lat:M.lat, drift:M.drift, hwLow:M.hwLow, looks:M.looks, potSeen:M.potSeen, potAvoid:M.potAvoid, potEvOut:M.potEvOut, oncClose:M.oncClose, zones:M.zones.map(z=>({limit:z.limit,t:z.t,tOver:z.tOver,max:z.max})), sleeps:M.sleeps, wheelT:M.wheelT, steerRev:M.steerRev,
+    log:M.log, speedMax:M.speedMax, speedStd: M.speed.n? Math.sqrt(Math.max(0, M.speedSq/M.speed.n - Math.pow(M.speed.sum/M.speed.n,2))) : 0, harsh:M.harsh, lat:M.lat, drift:M.drift, hwLow:M.hwLow, looks:M.looks, potSeen:M.potSeen, potAvoid:M.potAvoid, potEvOut:M.potEvOut, potSlow:M.potSlow, hwT:M.hwT, hwUnder:M.hwUnder, hwTarget:run.hwTarget, hwWhy:run.hwWhy, rts:M.rts, rtM:(()=>{ const ok=M.rts.filter(x=>x.rt!==null&&x.v!==undefined); return ok.length? ok.reduce((a,x)=>a+x.v*x.rt,0)/ok.length : null; })(), oncClose:M.oncClose, zones:M.zones.map(z=>({limit:z.limit,t:z.t,tOver:z.tOver,max:z.max})), sleeps:M.sleeps, wheelT:M.wheelT, steerRev:M.steerRev,
     sms: M.sms, brakes: M.brakes, lanechg: M.lanechg, hazards: M.hazards.filter(h=>h.fired).map(h=>({kind:h.kind, v0:Math.round(h.v0*KMH), v1:Math.round(h.vEvent*KMH), braked:h.braked})),
     params: {resp: input.source==='timón' ? resp+' '+giro+'°' : 'teclado', delay:P.delay, drift:P.drift, gain:P.gain, blur:P.blur, dbl:P.dbl, tunnel:P.tunnel, sleep:P.sleep, sms:P.sms} };
 }
 const HZ = {ball:'Pelota y niño', door:'Puerta abierta', bus:'Peatón tras el camión'};
-/* Traffic-light debrief: one row per criterion the exercise produced, worst row decides the verdict. */
-function semaforo(r){
-  const L=[]; const add=(k,v,level)=>L.push({k,v,level}); const lv=(x,a,b)=> x<=a?'ok':x<=b?'mid':'bad'; const tgt=r.target||P.speedTarget;
-  if (r.limit && r.limit.tot>0){ const pct=100*r.limit.t/r.limit.tot; add('Respeto al límite', pct.toFixed(0)+' % del tiempo arriba · máx +'+r.limit.over.toFixed(0), lv(pct,5,15)); }
-  else add('Velocidad', r.vel.toFixed(0)+' km/h · objetivo '+tgt, lv(Math.abs(r.vel-tgt),10,20));
-  add('Control de carril', r.lane.toFixed(2)+' m de desvío', lv(r.lane,0.5,0.9));
-  add('Salidas de la carretera', r.off, lv(r.off,0,1));
-  add('Choques', r.crashes, r.crashes?'bad':'ok');
-  add('Baches', r.potholes, lv(r.potholes,0,2));
-  if (r.invadeT!==undefined && r.ej!==EJ.frenado.n) add('Carril contrario', r.invadeT.toFixed(1)+' s sin rebasar', lv(r.invadeT,0.5,3));
-  if (r.rtN) add('Tiempo de reacción', (r.rt===null?'sin reacción':(r.rt*1000).toFixed(0)+' ms')+(r.rtMiss?' · '+r.rtMiss+' sin reaccionar':''), (r.rt===null||r.rtMiss>0)?'bad':lv(r.rt,0.8,1.3));
-  if (r.headway!==null && r.headway!==undefined) add('Distancia de seguimiento', r.headway.toFixed(1)+' s · mín '+r.headwayMin.toFixed(1)+' s', (r.headway>=3&&r.headwayMin>=1.5)?'ok':r.headway>=2?'mid':'bad');
-  if (r.brakes.length){ const hits=r.brakes.filter(b=>b.hit).length; add('Frenado ante el muro', hits+' de '+r.brakes.length+' con choque', hits?'bad':'ok'); }
-  if (r.lanechg.ok+r.lanechg.blind+r.lanechg.nolook+(r.lanechg.onc||0)) add('Rebases', r.lanechg.ok+' con vía libre · '+(r.lanechg.onc||0)+' con tráfico de frente · '+r.lanechg.blind+' con auto rebasándote', (r.lanechg.blind||r.lanechg.onc)?'bad':r.lanechg.nolook?'mid':'ok');
-  if (r.hazards.length){ const b=r.hazards.filter(h=>h.braked).length; add('Lectura de peligros', b+' de '+r.hazards.length+' con freno anticipado', b===r.hazards.length?'ok':b?'mid':'bad'); }
-  if (r.sms.n) add('Celular', r.sms.answered+' de '+r.sms.n+' respondidos al volante', r.sms.answered?'bad':'ok');
-  return L;
-}
-function semHtml(L){ return '<div class="sem">'+L.map(x=>'<div class="'+x.level+'"><i></i><span>'+x.k+'</span><b>'+x.v+'</b></div>').join('')+'</div>'; }
-function verdict(L){ return L.some(x=>x.level==='bad')?['bad','Rojo','No cumple']:L.some(x=>x.level==='mid')?['mid','Amarillo','Cumple con observaciones']:['ok','Verde','Cumple']; }
-/* Score: 100 minus transparent deductions, each one named so the instructor can defend or override it. */
-function score(r){
-  const D=[]; const ded=(pts,why)=>{ if (pts>0) D.push({pts:Math.round(pts*10)/10, why}); };
-  ded(r.crashes*25,'choques'); ded(r.fin==='Atropello a una persona'?15:0,'atropello'); ded(r.off*10,'salidas de la carretera');
-  ded(Math.min(20,(r.invadeT||0)*3),'carril contrario sin rebasar'); ded(((r.lanechg.onc||0)+r.lanechg.blind)*15,'rebases inseguros'); ded((r.oncClose||0)*5,'cerca de tráfico de frente');
-  if (r.limit && r.limit.tot>0){ const pct=100*r.limit.t/r.limit.tot; ded(Math.min(15,pct*0.3),'exceso de velocidad'); ded(r.limit.over>20?5:0,'exceso mayor a 20 km/h'); }
-  ded(r.potholes*3,'baches'); ded(Math.min(10,(r.harsh||0)*2),'frenadas fuertes'); ded(Math.min(10,((r.lat&&r.lat.ep)||0)*3),'curvas rápidas'); ded(Math.min(15,(r.hwLow||0)*0.5),'distancia de seguimiento corta');
-  ded(r.rtMiss*10,'sin reacción'); ded(r.rt!==null&&r.rt>1.3?5:0,'reacción lenta'); ded(r.sms.answered*10,'celular al volante'); ded(Math.min(10,(r.drift&&r.drift.ep)||0),'desvíos dentro del carril'); ded((r.hazards||[]).filter(h=>!h.braked).length*5,'peligros no anticipados');
-  return { total: Math.max(0, Math.round(100 - D.reduce((a,b)=>a+b.pts,0))), D };
-}
-/* Instructor notes: plain sentences derived from the metrics, worst things first. */
-function notes(r){
-  const N=[]; const mins=Math.max(0.5, r.dur/60); const traffic = r.ej!==EJ.frenado.n;
-  if (r.crashes) N.push(r.crashes+(r.crashes>1?' choques':' choque')+'. Cualquier choque reprueba el recorrido; revisar en la bitácora qué pasó antes de cada uno.');
-  if ((r.lanechg.onc||0)) N.push('Salió a rebasar con tráfico de frente '+r.lanechg.onc+(r.lanechg.onc>1?' veces':' vez')+'. Es el error más grave de la carretera de dos carriles: solo se rebasa con la vía libre hasta donde alcanza la vista.');
-  if (r.lanechg.blind) N.push('Salió al carril contrario mientras un auto lo rebasaba ('+r.lanechg.blind+'). Espejo antes de la línea, siempre.');
-  if ((r.invadeT||0)>3) N.push('Pisa el carril contrario sin razón: '+r.invadeT.toFixed(0)+' s en total.');
-  if (r.off) N.push(r.off+(r.off>1?' salidas':' salida')+' de la vía ('+r.offT.toFixed(0)+' s fuera). '+(r.lat&&r.lat.ep?'Coincide con curvas tomadas rápido.':'Revisar si fue por distracción o por esquivar.'));
-  if (r.limit && r.limit.tot>0){ const pct=100*r.limit.t/r.limit.tot; if (pct>15) N.push('Excede el límite con frecuencia: '+pct.toFixed(0)+' % del tiempo, hasta +'+r.limit.over.toFixed(0)+' km/h. Debe bajar antes del rótulo, no después.'); else if (pct>5) N.push('Excesos ocasionales de velocidad ('+pct.toFixed(0)+' % del tiempo, máximo +'+r.limit.over.toFixed(0)+' km/h).'); else N.push('Respeta los límites de velocidad.'); }
-  else N.push('Velocidad promedio '+r.vel.toFixed(0)+' km/h frente a un objetivo de '+(r.target||P.speedTarget)+'; máxima '+(r.speedMax||0).toFixed(0)+'.');
-  if ((r.speedStd||0)>12) N.push('Velocidad irregular (±'+r.speedStd.toFixed(0)+' km/h): acelera y frena más de lo que la vía pide.');
-  if (r.lat && r.lat.ep) N.push('Entra rápido a las curvas ('+r.lat.ep+(r.lat.ep>1?' veces':' vez')+', hasta '+(r.lat.max/9.81).toFixed(2)+' g). La velocidad se reduce antes de la curva, no adentro.'); else if (r.lat && r.lat.max>0.5) N.push('Toma las curvas a velocidad adecuada (máximo '+(r.lat.max/9.81).toFixed(2)+' g lateral).');
-  if (r.drift && r.drift.onT>5){ const pc=100*r.drift.centeredT/r.drift.onT; if (pc>=80) N.push('Buen centrado en el carril ('+pc.toFixed(0)+' % del tiempo).'); else if (pc>=60) N.push('Centrado irregular: solo '+pc.toFixed(0)+' % del tiempo en el centro del carril.'); else N.push('Conduce descentrado la mayor parte del tiempo ('+pc.toFixed(0)+' % centrado, hasta '+r.drift.max.toFixed(1)+' m fuera del centro).'); if (r.drift.ep>=3) N.push('Tiende a irse hacia la línea: '+r.drift.ep+' desvíos sostenidos.'); }
-  if (r.headway!==null && r.headway!==undefined){ if ((r.hwLow||0)>5) N.push('Va pegado al de adelante: '+r.hwLow.toFixed(0)+' s por debajo de 2 segundos, mínimo '+r.headwayMin.toFixed(1)+' s.'); else N.push('Mantiene distancia de seguimiento (promedio '+r.headway.toFixed(1)+' s, mínimo '+r.headwayMin.toFixed(1)+' s).'); }
-  if (r.lanechg.ok && !(r.lanechg.onc||0) && !r.lanechg.blind) N.push('Rebases con vía libre: '+r.lanechg.ok+'.');
-  if (traffic && r.dur>40 && (r.looks||0)/mins<1) N.push('Casi no mira a los lados ni al espejo: '+(r.looks||0)+' miradas en '+mins.toFixed(0)+' min.');
-  if ((r.harsh||0)>=3) N.push('Frena tarde y fuerte ('+r.harsh+' frenadas fuertes). Anticipar: levantar el pie antes.');
-  if (r.brakes.length){ const hits=r.brakes.filter(b=>b.hit); if (hits.length) N.push('Chocó el muro a '+hits.map(b=>b.v).join(' y ')+' km/h: la distancia de frenado a esa velocidad es mayor de lo que calculó.'); else N.push('Frenó a tiempo ante el muro en las '+r.brakes.length+' pruebas; quedó a '+r.brakes.map(b=>b.dist.toFixed(0)).join(', ')+' m.'); }
-  if ((r.wheelT||0)>r.dur*0.6 && r.steerRev/mins>30) N.push('Corrige el timón constantemente ('+Math.round(r.steerRev/mins)+' correcciones por minuto). Manos más quietas, mirada más lejos.');
-  if (r.potSeen) N.push('Esquivó '+r.potAvoid+' de '+r.potSeen+' baches de su carril'+(r.potholes>r.potSeen-r.potAvoid?' y cayó en '+r.potholes+' en total':'')+'.');
-  if (r.potEvOut) N.push('Salió del carril '+r.potEvOut+(r.potEvOut>1?' veces':' vez')+' para esquivar baches y volvió a tiempo: no cuenta como invasión ni como salida de la vía.');
-  if (r.hazards.length){ const b=r.hazards.filter(h=>h.braked).length; if (b===r.hazards.length) N.push('Lee las señales tempranas: bajó la velocidad antes de cada evento.'); else if (b) N.push('Anticipó '+b+' de '+r.hazards.length+' peligros.'); else N.push('No anticipa: llegó a los eventos sin bajar la velocidad.'); }
-  if (r.rtN) N.push('Reacción promedio '+(r.rt===null?'sin medir':(r.rt*1000).toFixed(0)+' ms')+(r.rtMiss?'; '+r.rtMiss+' sin reaccionar':'')+'.');
-  if (r.sms.n) N.push(r.sms.answered? 'Respondió el celular '+r.sms.answered+(r.sms.answered>1?' veces':' vez')+' al volante'+(r.sms.dev.n?'; desvío de carril de '+(r.sms.dev.sum/r.sms.dev.n).toFixed(2)+' m mientras escribía':'')+'.' : 'Ignoró los '+r.sms.n+' mensajes del celular.');
-  if (r.sleeps) N.push(r.sleeps+(r.sleeps>1?' microsueños':' microsueño')+' durante el recorrido.');
-  if (r.estado!=='Sobrio') N.push('Recorrido con conductor degradado ('+r.estado+'). Comparar con el recorrido sobrio del mismo ejercicio.');
-  return N;
+/* Final report: four sections with no global score or levels. Each line says what the driver did next to a general defensive-driving reference (the same ones the Manejo Defensivo course uses), not tied to any one client. */
+const stopM = kmh => { const v=kmh/3.6; return v*0.75 + v*v/14.86; }; /* 0.75 s to react and 18.7 m of braking from 60 km/h: alert driver, dry pavement, good tyres and brakes */
+const f0 = x => String(Math.round(x));
+function informe(r){
+  const S=[]; const sec=(t,ref)=>{ const s={t,ref,items:[],html:''}; S.push(s); return s; }; const pct=(a,b)=> b>0? Math.round(100*a/b) : 0; const vez=(n,a,b)=>n+' '+(n>1?b:a);
+  if (r.crashes){ const k=sec('Choques',''); k.items.push(vez(r.crashes,'choque','choques')+' en el recorrido'+(r.fin&&r.fin!=='Tiempo cumplido'&&r.fin!=='Detenido por el instructor'?'; terminó por '+r.fin.toLowerCase():'')+'. En la bitácora está qué pasó antes de cada uno.'); }
+  const v=sec('Velocidad','Referencia: el espacio para detenerse crece más rápido que la velocidad. De 40 a 80 km/h la velocidad se duplica y el frenado se cuadruplica.');
+  if (r.limit && r.limit.tot>0){ const p=pct(r.limit.t,r.limit.tot); v.items.push(p? 'Pasó el límite el '+p+' % del tiempo, hasta '+f0(r.limit.over)+' km/h por encima.' : 'Se mantuvo dentro del límite todo el recorrido.');
+    if ((r.zones||[]).length) v.html='<div class="scroll"><table><thead><tr><th>Zona</th><th>Máxima</th><th>Tiempo arriba</th></tr></thead><tbody>'+r.zones.filter(z=>z.t>1).map(z=>'<tr><td>'+z.limit+' km/h</td><td>'+f0(z.max)+' km/h</td><td>'+pct(z.tOver,z.t)+' %</td></tr>').join('')+'</tbody></table></div>'; }
+  else v.items.push('Velocidad promedio de '+f0(r.vel)+' km/h; el ejercicio pedía '+(r.target||P.speedTarget)+'.');
+  if ((r.speedMax||0)>5) v.items.push('Velocidad máxima de '+f0(r.speedMax)+' km/h. A esa velocidad, alerta y en asfalto seco, necesitaba unos '+f0(stopM(r.speedMax))+' m para detenerse.');
+  if (r.lat && r.lat.ep) v.items.push('Entró rápido a '+vez(r.lat.ep,'curva','curvas')+'. Se frena antes de la curva, no adentro.');
+  if ((r.speedStd||0)>12) v.items.push('Velocidad irregular: sube y baja ±'+f0(r.speedStd)+' km/h.');
+  if (r.harsh) v.items.push(vez(r.harsh,'frenada fuerte','frenadas fuertes')+': frenó tarde en vez de levantar el pie antes.');
+  const d=sec('Distancia','Referencia: tres segundos con el de adelante y uno más por cada condición adversa: lluvia, noche, tierra, carga o cansancio (National Safety Council). No guardar la distancia es infracción grave (Ley de Tránsito, art. 98, num. 8).');
+  if (r.headway!==null && r.headway!==undefined){ const tg=r.hwTarget||3; d.items.push('En este recorrido le tocaban '+tg+' segundos'+((r.hwWhy||[]).length?' (por '+r.hwWhy.join(' y ')+')':'')+'. Mantuvo '+r.headway.toFixed(1)+' s en promedio, con un mínimo de '+r.headwayMin.toFixed(1)+' s.');
+    if ((r.hwT||0)>1){ const u=pct(r.hwUnder,r.hwT); d.items.push(u? 'Siguió a otro vehículo con menos de '+tg+' s el '+u+' % del tiempo.' : 'Nunca bajó de '+tg+' s.'); } }
+  if (r.brakes.length){ const hits=r.brakes.filter(b=>b.hit); d.items.push(hits.length? 'Chocó el muro a '+hits.map(b=>b.v).join(' y ')+' km/h: a esa velocidad la distancia para detenerse es mayor de lo que calculó.' : 'Se detuvo antes del muro en las '+r.brakes.length+' pruebas.');
+    d.html='<div class="scroll"><table><thead><tr><th>Velocidad</th><th>Resultado</th><th>Frenando</th><th>Referencia</th></tr></thead><tbody>'+r.brakes.map(b=>'<tr><td>'+b.v+' km/h</td><td>'+(b.hit?'choque a '+b.impact+' km/h':'quedó a '+b.dist.toFixed(0)+' m')+'</td><td>'+b.braked.toFixed(0)+' m</td><td>'+f0(stopM(b.v))+' m</td></tr>').join('')+'</tbody></table></div>'; }
+  if (!d.items.length) d.items.push('Este ejercicio no midió distancia de seguimiento.');
+  const c=sec('Manejo del carril','Referencia: en carretera de dos carriles el choque más grave es el de frente, y casi siempre empieza con un rebase que no tenía que pasar. Solo se rebasa con la vía libre.');
+  if (r.drift && r.drift.onT>5) c.items.push('Fue centrado en su carril el '+pct(r.drift.centeredT,r.drift.onT)+' % del tiempo'+(r.drift.ep? ', con '+vez(r.drift.ep,'desvío sostenido','desvíos sostenidos')+' hacia la línea o la orilla' : '')+'.');
+  const lc=r.lanechg||{ok:0,blind:0,onc:0}; if (lc.ok) c.items.push(vez(lc.ok,'rebase','rebases')+' con la vía libre.');
+  if (lc.onc) c.items.push('Salió a rebasar con tráfico de frente '+vez(lc.onc,'vez','veces')+'.');
+  if (lc.blind) c.items.push('Salió al carril contrario mientras otro auto lo rebasaba ('+vez(lc.blind,'vez','veces')+'). Espejo antes de la línea.');
+  if ((r.invadeT||0)>0.5) c.items.push('Anduvo '+f0(r.invadeT)+' s en el carril contrario sin estar rebasando.');
+  if (r.oncClose) c.items.push('Estuvo en el carril contrario con un vehículo de frente a menos de 60 m ('+vez(r.oncClose,'vez','veces')+').');
+  if (r.off) c.items.push('Se salió de la vía '+vez(r.off,'vez','veces')+' ('+f0(r.offT)+' s fuera).');
+  if (r.potSeen || r.potholes || r.potSlow){ const t=[]; if (r.potSeen) t.push('de '+vez(r.potSeen,'bache','baches')+' en su carril esquivó '+r.potAvoid); if (r.potSlow) t.push('pasó despacio, a 25 km/h o menos, por '+r.potSlow); if (r.potholes) t.push('cayó a más de 25 km/h en '+r.potholes); const b=t.join('; ')+'.'; c.items.push('Baches: '+b);
+    if (r.potEvOut) c.items.push('Salió del carril '+vez(r.potEvOut,'vez','veces')+' para esquivar un bache y volvió a tiempo; eso no cuenta como invasión ni como salida.'); }
+  if (!c.items.length) c.items.push('Sin observaciones de carril en este ejercicio.');
+  const re=sec('Reacción','Referencia: mientras ve el peligro y lleva el pie al freno, el vehículo sigue avanzando. Un conductor alerta tarda unos 0.75 s: a 60 km/h son 12.5 m antes de tocar el freno.');
+  const R=(r.rts||[]).filter(x=>x.v!==undefined);
+  if (R.length){ const ok=R.filter(x=>x.rt!==null); if (ok.length){ const m=ok.reduce((a,x)=>a+x.v*x.rt,0)/ok.length, mc=ok.reduce((a,x)=>a+x.v*0.75,0)/ok.length; re.items.push('En promedio avanzó '+f0(m)+' m antes de reaccionar; con 0.75 s habrían sido '+f0(mc)+' m.'); }
+    const miss=R.length-ok.length; if (miss) re.items.push('No reaccionó a '+vez(miss,'evento','eventos')+'.');
+    re.html='<div class="scroll"><table><thead><tr><th>Evento</th><th>Velocidad</th><th>Avanzó antes de reaccionar</th><th>Con 0.75 s</th></tr></thead><tbody>'+R.map(x=>'<tr><td>'+x.label+'</td><td>'+f0(x.v*3.6)+' km/h</td><td>'+(x.rt===null?'no reaccionó':f0(x.v*x.rt)+' m')+'</td><td>'+f0(x.v*0.75)+' m</td></tr>').join('')+'</tbody></table></div>'; }
+  else if (r.rtN){ re.items.push('Reacción promedio de '+(r.rt===null?'—':r.rt.toFixed(2)+' s')+'.'); }
+  if (r.hazards.length){ const b=r.hazards.filter(h=>h.braked).length; re.items.push('Bajó la velocidad antes de '+b+' de '+r.hazards.length+' peligros que se anunciaban. Manejo defensivo: observar, predecir, decidir, ejecutar.');
+    re.html+='<div class="scroll"><table><thead><tr><th>Señal</th><th>Al verla</th><th>Al evento</th><th>Frenó antes</th></tr></thead><tbody>'+r.hazards.map(h=>'<tr><td>'+HZ[h.kind]+'</td><td>'+h.v0+' km/h</td><td>'+h.v1+' km/h</td><td>'+(h.braked?'sí':'no')+'</td></tr>').join('')+'</tbody></table></div>'; }
+  if (!re.items.length) re.items.push('Este ejercicio no tuvo eventos de reacción.');
+  if (r.sms.n || r.sleeps || r.estado!=='Sobrio'){ const k=sec('El conductor','Referencia: la fatiga, el alcohol y el celular le quitan margen antes de que usted lo sienta.');
+    if (r.sms.n) k.items.push(r.sms.answered? 'Respondió el celular '+vez(r.sms.answered,'vez','veces')+' al volante'+(r.sms.dev.n?'; mientras escribía se desvió '+(r.sms.dev.sum/r.sms.dev.n).toFixed(2)+' m del centro del carril':'')+'. Es infracción grave (art. 98, num. 24).' : 'Ignoró los '+r.sms.n+' mensajes del celular.');
+    if (r.sleeps) k.items.push(vez(r.sleeps,'microsueño','microsueños')+' durante el recorrido.');
+    if (r.estado!=='Sobrio') k.items.push('Recorrido con conductor afectado ('+r.estado+'). Compárelo con el recorrido sobrio del mismo ejercicio.'); }
+  return S;
 }
 const mmss = t => Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
 function logHtml(L){ return '<div class="log">'+L.map(e=>'<div><span>'+mmss(e.t)+'</span><i class="'+e.level+'"></i><span>'+e.text+'</span></div>').join('')+'</div>'; }
-function reportHtml(r){ const sc=score(r); return semHtml(semaforo(r)) + '<h3>Observaciones del instructor</h3><ul class="notes">'+notes(r).map(n=>'<li>'+n+'</li>').join('')+'</ul>' + '<details><summary>Bitácora ('+(r.log||[]).length+' anotaciones)</summary>'+logHtml(r.log||[])+'</details>' + '<details><summary>Cómo se calculó el puntaje '+sc.total+'/100</summary><div class="ded">'+(sc.D.length? sc.D.map(d=>'<span>−'+d.pts+' '+d.why+'</span>').join('') : '<span>Sin deducciones.</span>')+'</div></details>'; }
-function reportText(r){ const L=semaforo(r), [lv,name,txt]=verdict(L), sc=score(r); const lines=['CARRETERA DEFENSIVA · INFORME DEL RECORRIDO', r.fecha, 'Ejercicio: '+r.ej+' · Condición: '+r.cond+' · Conductor: '+r.estado, 'Fin: '+r.fin+' · Duración '+mmss(r.dur)+' · '+r.dist+' m · Velocidad promedio '+r.vel.toFixed(0)+' km/h, máxima '+(r.speedMax||0).toFixed(0), '', 'RESULTADO: '+name.toUpperCase()+' · '+txt+' · Puntaje '+sc.total+'/100', '', 'SEMÁFORO'].concat(L.map(x=>'  ['+(x.level==='ok'?'verde':x.level==='mid'?'amarillo':'rojo')+'] '+x.k+': '+x.v), ['', 'OBSERVACIONES DEL INSTRUCTOR'], notes(r).map(n=>'  · '+n), ['', 'DEDUCCIONES'], sc.D.length? sc.D.map(d=>'  −'+d.pts+' '+d.why) : ['  ninguna'], ['', 'BITÁCORA'], (r.log||[]).map(e=>'  '+mmss(e.t)+'  '+e.text)); return lines.join('\n'); }
+function reportHtml(r){ return informe(r).map(x=>'<section class="inf"><h3>'+x.t+'</h3><ul class="notes">'+x.items.map(n=>'<li>'+n+'</li>').join('')+'</ul>'+x.html+(x.ref?'<p class="ref">'+x.ref+'</p>':'')+'</section>').join('') + '<details><summary>Bitácora ('+(r.log||[]).length+' anotaciones)</summary>'+logHtml(r.log||[])+'</details>'; }
+function reportText(r){ const lines=['CARRETERA DEFENSIVA · INFORME DEL RECORRIDO', r.fecha, 'Ejercicio: '+r.ej+' · Condición: '+r.cond+' · Conductor: '+r.estado, 'Fin: '+r.fin+' · Duración '+mmss(r.dur)+' · '+r.dist+' m recorridos']; for (const x of informe(r)){ lines.push('', x.t.toUpperCase()); x.items.forEach(n=>lines.push('  · '+n)); if (x.ref) lines.push('  '+x.ref); } lines.push('', 'BITÁCORA'); (r.log||[]).forEach(e=>lines.push('  '+mmss(e.t)+'  '+e.text)); return lines.join('\n'); }
 let lastReport = null;
 function copyReport(btn){ if (!lastReport) return; const t=reportText(lastReport); const done=()=>{ const o=btn.textContent; btn.textContent='Copiado'; setTimeout(()=>btn.textContent=o,1500); }; if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(done, ()=>{ btn.textContent='No se pudo copiar'; }); }
-function showDebrief(r){ lastReport=r; const L=semaforo(r); const [lv,name,txt]=verdict(L); const sc=score(r); $('db-verdict').innerHTML='<i class="'+lv+'"></i><div>'+name+'<small>'+txt+' · '+r.fin+' · '+r.ej+'</small></div><div class="score">'+sc.total+'<small>PUNTAJE /100</small></div>'; $('db-list').innerHTML=reportHtml(r); $('debrief').hidden=false; }
+function showDebrief(r){ lastReport=r; $('db-verdict').innerHTML='<div>Informe del recorrido<small>'+r.ej+' · '+r.cond+' · '+r.estado+' · '+r.fin+'</small></div>'; $('db-list').innerHTML=reportHtml(r); $('debrief').hidden=false; }
 $('db-again').addEventListener('click', startRun); $('db-menu').addEventListener('click', ()=>{ $('debrief').hidden=true; }); $('db-copy').addEventListener('click', e=>copyReport(e.currentTarget));
 function showResults(r){
-  const kv = [];
-  const add = (k,v) => kv.push('<span>'+k+'</span><b>'+v+'</b>');
-  add('Fin del recorrido', r.fin); add('Estado del conductor', r.estado); add('Ejercicio', r.ej); add('Condición', r.cond);
-  add('Velocidad promedio', r.vel.toFixed(0)+' km/h'); add('Desviación de carril', r.lane.toFixed(2)+' m');
-  add('Fuera de la carretera', r.offT.toFixed(1)+' s · '+r.off+' salidas'); add('Choques', r.crashes); add('Baches', r.potholes); if (r.invadeT!==undefined) add('Carril contrario', r.invadeT.toFixed(1)+' s sin rebasar');
-  if (r.rtN) add('Tiempo de reacción', (r.rt===null?'sin reacción':(r.rt*1000).toFixed(0)+' ms')+(r.rtMiss?' · '+r.rtMiss+' sin reaccionar':''));
-  if (r.headway!==null) add('Distancia de seguimiento', r.headway.toFixed(1)+' s prom · mín '+r.headwayMin.toFixed(1)+' s');
-  if (r.sms.n) add('Mensajes', r.sms.answered+'/'+r.sms.n+' respondidos · desvío '+(r.sms.dev.n? (r.sms.dev.sum/r.sms.dev.n).toFixed(2):'—')+' m');
-  if (r.lanechg.ok+r.lanechg.blind+r.lanechg.nolook+(r.lanechg.onc||0)) add('Rebases', r.lanechg.ok+' con vía libre · '+(r.lanechg.onc||0)+' con tráfico de frente · '+r.lanechg.blind+' con auto rebasándote');
-  let html = reportHtml(r) + '<h3>Datos</h3><div class="kv">'+kv.join('')+'</div>';
-  if (r.brakes.length){ html += '<h3>Frenado</h3><div class="scroll"><table><thead><tr><th>Velocidad</th><th>Resultado</th><th>Recorrido</th></tr></thead><tbody>'+r.brakes.map(b=>'<tr><td>'+b.v+' km/h</td><td>'+(b.hit?'choque a '+b.impact+' km/h':'quedó a '+b.dist.toFixed(0)+' m')+'</td><td>'+b.braked.toFixed(0)+' m</td></tr>').join('')+'</tbody></table></div>'; }
-  if (r.hazards.length){ html += '<h3>Percepción de peligro</h3><div class="scroll"><table><thead><tr><th>Señal</th><th>Al verla</th><th>Al evento</th><th>Frenó antes</th></tr></thead><tbody>'+r.hazards.map(h=>'<tr><td>'+HZ[h.kind]+'</td><td>'+h.v0+' km/h</td><td>'+h.v1+' km/h</td><td>'+(h.braked?'sí':'no')+'</td></tr>').join('')+'</tbody></table></div>'; }
+  let html = reportHtml(r);
   html += '<div class="rowbtns" style="margin-top:10px"><button class="btn sec" id="res-copy">Copiar informe</button></div>';
   $('res-current').innerHTML = html; lastReport=r; $('res-copy').addEventListener('click', e=>copyReport(e.currentTarget));
 }
 let history = []; try { history = JSON.parse(localStorage.getItem('cd.hist')||'[]'); } catch(e){ history=[]; }
 function saveHistory(r){ history.unshift(r); history = history.slice(0,30); try{ localStorage.setItem('cd.hist', JSON.stringify(history)); }catch(e){} renderHistory(); }
-function renderHistory(){ $('res-hist').querySelector('tbody').innerHTML = history.map(r=>'<tr><td><i class="dot '+(r.sem==='Rojo'?'bad':r.sem==='Amarillo'?'mid':r.sem==='Verde'?'ok':'')+'"></i></td><td>'+(r.score===undefined?'—':r.score)+'</td><td>'+r.estado+'</td><td>'+r.ej+'</td><td>'+r.lane.toFixed(2)+' m</td><td>'+(r.rt===null||r.rt===undefined?'—':(r.rt*1000).toFixed(0)+' ms')+'</td><td>'+r.crashes+'</td><td>'+r.off+'</td></tr>').join(''); }
+function renderHistory(){ $('res-hist').querySelector('tbody').innerHTML = history.map(r=>'<tr><td>'+r.estado+'</td><td>'+r.ej+'</td><td>'+r.vel.toFixed(0)+' km/h</td><td>'+(r.headway===null||r.headway===undefined?'—':r.headway.toFixed(1)+' s')+'</td><td>'+(r.rtM===null||r.rtM===undefined?'—':Math.round(r.rtM)+' m')+'</td><td>'+r.crashes+'</td><td>'+r.off+'</td></tr>').join(''); }
 renderHistory();
 $('btn-clear').addEventListener('click', ()=>{ history=[]; try{localStorage.removeItem('cd.hist');}catch(e){} renderHistory(); });
-$('btn-copy').addEventListener('click', ()=>{ const t = ['Fecha\tSemáforo\tPuntaje\tEstado\tEjercicio\tCondición\tVel prom\tDesv carril (m)\tReacción (ms)\tChoques\tSalidas'].concat(history.map(r=>[r.fecha,r.sem||'',r.score===undefined?'':r.score,r.estado,r.ej,r.cond,r.vel.toFixed(0),r.lane.toFixed(2),r.rt===null?'':(r.rt*1000).toFixed(0),r.crashes,r.off].join('\t'))).join('\n'); const b=$('btn-copy'); const done=()=>{ b.textContent='Copiado'; setTimeout(()=>b.textContent='Copiar historial',1500); }; if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(done, ()=>{ b.textContent='No se pudo copiar'; }); });
+$('btn-copy').addEventListener('click', ()=>{ const t = ['Fecha\tEstado\tEjercicio\tCondición\tVel prom\tSeguimiento (s)\tDesv carril (m)\tAvanzó antes de reaccionar (m)\tChoques\tSalidas'].concat(history.map(r=>[r.fecha,r.estado,r.ej,r.cond,r.vel.toFixed(0),r.headway===null||r.headway===undefined?'':r.headway.toFixed(1),r.lane.toFixed(2),r.rtM===null||r.rtM===undefined?'':Math.round(r.rtM),r.crashes,r.off].join('\t'))).join('\n'); const b=$('btn-copy'); const done=()=>{ b.textContent='Copiado'; setTimeout(()=>b.textContent='Copiar historial',1500); }; if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(done, ()=>{ b.textContent='No se pudo copiar'; }); });
 })();
 </script>
 
